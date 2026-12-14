@@ -1,0 +1,236 @@
+---
+title: "Robust PCA on Air Quality Dataset"
+author: "Joffin Gio"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Introduction
+
+This analysis performs **Robust Principal Component Analysis (RPCA)** on the cleaned Air Quality dataset. RPCA decomposes a matrix into a low-rank component and a sparse component, making it ideal for identifying the main structure in noisy data.
+
+## Libraries
+
+```{r libraries}
+library(tidyverse)
+library(rrcov)
+library(robustbase)
+library(pcaPP)
+library(factoextra)  # for visualization
+
+```
+
+## Load and Inspect the Data
+
+```{r load-data}
+data <- read.csv("D:/Mun/exploration/project/project/project/AirQuality_cleaned.csv")
+head(data)
+summary(data)
+```
+
+
+## Imputation of Missing Values
+
+```{r imputation}
+library(mice)
+# Impute missing values using predictive mean matching
+imputed_data <- complete(mice(data, method = "pmm", m = 1, maxit = 5, seed = 123))
+```
+
+## Standard PCA with Variance Contribution and Clustering
+
+```{r pca-standard-variance-cluster}
+# Standard PCA on imputed data
+pca_standard <- prcomp(imputed_data, center = TRUE, scale. = TRUE)
+
+# Variance contribution plot
+var_explained <- pca_standard$sdev^2 / sum(pca_standard$sdev^2)
+barplot(var_explained, main = "Standard PCA - Variance Explained", 
+        ylab = "Proportion of Variance", xlab = "Principal Components")
+
+# K-means clustering on PCA scores
+set.seed(123)
+kmeans_std <- kmeans(pca_standard$x[, 1:2], centers = 3)
+fviz_cluster(list(data = pca_standard$x[, 1:2], cluster = kmeans_std$cluster),
+             geom = "point", ellipse.type = "norm", main = "Standard PCA - K-means Clustering")
+```
+
+## Robust PCA with Variance Contribution and Clustering
+```{r}
+install.packages("factoextra")
+
+```
+
+
+```{r pca-robust-variance-cluster}
+library(rrcov)
+# Robust PCA on imputed data
+pca_robust <- PcaHubert(imputed_data, k = ncol(imputed_data), scale = TRUE)
+
+# Variance contribution barplot
+var_explained_robust <- pca_robust@eigenvalues / sum(pca_robust@eigenvalues)
+barplot(var_explained_robust, main = "Robust PCA - Variance Explained", 
+        ylab = "Proportion of Variance", xlab = "Principal Components")
+
+# K-means clustering on robust PCA scores
+set.seed(123)
+kmeans_robust <- kmeans(pca_robust@scores[, 1:2], centers = 3)
+fviz_cluster(list(data = pca_robust@scores[, 1:2], cluster = kmeans_robust$cluster),
+             geom = "point", ellipse.type = "norm", main = "Robust PCA - K-means Clustering")
+```
+
+## Comparison
+
+```{r comparison}
+# Compare explained variance of first two PCs
+explained_std <- sum(var_explained[1:2])
+explained_robust <- sum(var_explained_robust[1:2])
+
+cat("Variance explained by first two components (Standard PCA):", round(explained_std, 4), "\n")
+cat("Variance explained by first two components (Robust PCA):", round(explained_robust, 4), "\n")
+
+# Compare clustering performance (example: using total within-cluster sum of squares)
+cat("Total within-cluster SS (Standard PCA):", round(kmeans_std$tot.withinss, 2), "\n")
+cat("Total within-cluster SS (Robust PCA):", round(kmeans_robust$tot.withinss, 2), "\n")
+```
+## Standard PCA with Dimensionality Reduction
+
+```{r pca-standard-revised}
+# Perform Standard PCA
+pca_standard <- prcomp(data, center = TRUE, scale. = TRUE)
+
+# Summary to show variance explained
+summary(pca_standard)
+
+# Scree plot to visualize
+plot(pca_standard, type = "l", main = "Scree Plot: Standard PCA")
+
+# Find number of components to explain at least 90% variance
+explained_variance <- summary(pca_standard)$importance[3, ]
+components_to_retain <- which(explained_variance >= 0.90)[1]
+cat("Number of principal components explaining at least 90% variance:", components_to_retain, "\n")
+```
+
+## Robust PCA with Automatic Dimensionality Reduction
+
+```{r pca-robust-revised}
+# Perform Robust PCA without forcing k = full dimensions
+pca_robust <- PcaHubert(data, scale = TRUE)
+
+# Scree plot
+plot(pca_robust, main = "Scree Plot: Robust PCA")
+
+# Report how many components were retained
+cat("Number of principal components retained by Robust PCA:", pca_robust@k, "\n")
+```
+
+## Biplots for Visualization
+
+```{r biplot-compare, fig.width=10, fig.height=5}
+par(mfrow = c(1, 2))
+biplot(pca_standard, main = "Standard PCA")
+biplot(pca_robust, main = "Robust PCA")
+```
+
+## Additional Visualizations
+
+### 1. Loading Plot (Standard PCA)
+
+
+```{r loading-plot-standard}
+loadings_std <- pca_standard$rotation[, 1:2]
+barplot(loadings_std[, 1], main = "Loadings on PC1 (Standard PCA)", las = 2, col = "lightblue")
+barplot(loadings_std[, 2], main = "Loadings on PC2 (Standard PCA)", las = 2, col = "lightgreen")
+```
+
+### 2. Loading Plot (Robust PCA)
+
+```{r loading-plot-robust}
+loadings_rpca <- pca_robust@loadings[, 1:2]
+barplot(loadings_rpca[, 1], main = "Loadings on PC1 (Robust PCA)", las = 2, col = "lightblue")
+barplot(loadings_rpca[, 2], main = "Loadings on PC2 (Robust PCA)", las = 2, col = "lightgreen")
+```
+
+### 3. Scores Plot
+
+```{r score-plot}
+scores_std <- pca_standard$x
+scores_rpca <- pca_robust@scores
+
+par(mfrow = c(1, 2))
+plot(scores_std[, 1:2], main = "Scores: Standard PCA", xlab = "PC1", ylab = "PC2", col = "darkblue", pch = 16)
+plot(scores_rpca[, 1:2], main = "Scores: Robust PCA", xlab = "PC1", ylab = "PC2", col = "darkred", pch = 16)
+```
+
+### 4. Outlier Identification
+
+```{r outliers}
+outlier_info <- data.frame(ScoreDist = pca_robust@sd, OrthDist = pca_robust@od)
+outlier_info$Outlier <- outlier_info$ScoreDist > pca_robust@cutoff.sd | outlier_info$OrthDist > pca_robust@cutoff.od
+table(outlier_info$Outlier)
+
+plot(outlier_info$ScoreDist, outlier_info$OrthDist, col = ifelse(outlier_info$Outlier, "red", "black"),
+     xlab = "Score Distance", ylab = "Orthogonal Distance", main = "Outlier Detection (RPCA)")
+abline(v = pca_robust@cutoff.sd, h = pca_robust@cutoff.od, col = "blue", lty = 2)
+
+# Prepare data (omit NAs and scale)
+
+data_scaled <- scale(data)
+
+# Standard PCA
+pca_standard <- prcomp(data_scaled, center = TRUE, scale. = TRUE)
+
+# Score and Orthogonal Distance
+scores <- pca_standard$x
+SD <- sqrt(rowSums((scores / apply(scores, 2, sd))^2))
+reconstructed <- scores %*% t(pca_standard$rotation)
+residuals <- data_scaled - reconstructed
+OD <- sqrt(rowSums(residuals^2))
+
+# Cutoffs using 97.5th percentile
+cutoff_sd <- quantile(SD, 0.975)
+cutoff_od <- quantile(OD, 0.975)
+
+# Create outlier info data frame
+outlier_info_std <- data.frame(ScoreDist = SD, OrthDist = OD)
+outlier_info_std$Outlier <- with(outlier_info_std, ScoreDist > cutoff_sd | OrthDist > cutoff_od)
+
+# Frequency table
+table(outlier_info_std$Outlier)
+
+# OD vs SD plot
+plot(outlier_info_std$ScoreDist, outlier_info_std$OrthDist,
+     col = ifelse(outlier_info_std$Outlier, "red", "black"),
+     xlab = "Score Distance", ylab = "Orthogonal Distance", main = "Outlier Detection (Standard PCA)")
+abline(v = cutoff_sd, h = cutoff_od, col = "blue", lty = 2)
+
+# Compare number of outliers detected by each method
+rpca_outliers <- sum(outlier_info$Outlier)
+standard_pca_outliers <- sum(outlier_info_std$Outlier)
+
+comparison_df <- data.frame(
+  Method = c("Robust PCA", "Standard PCA"),
+  Outliers_Detected = c(rpca_outliers, standard_pca_outliers)
+)
+
+print(comparison_df)
+
+
+
+```
+
+## Conclusion
+
+Robust PCA highlights the underlying structure in air quality data while isolating outliers. This approach is particularly valuable in environmental analysis, where sensor readings may contain noise or extreme events.
+
+## Number of PCA Components Retained
+
+```{r pca-components-summary}
+total_features <- ncol(data)
+cat("Total number of original features:", total_features, "\n")
+cat("Standard PCA retained", components_to_retain, "components to explain at least 90% of variance.\n")
+cat("Robust PCA retained", pca_robust@k, "components based on robust variance.\n")
+```
